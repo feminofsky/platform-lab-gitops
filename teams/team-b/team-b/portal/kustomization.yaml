@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../bases/http
+namePrefix: portal-
+labels:
+  - pairs:
+      team: team-b
+      service: portal
+    includeSelectors: true
+    includeTemplates: true
+configMapGenerator:
+  - name: site
+    literals:
+      - index.html=team-b / portal

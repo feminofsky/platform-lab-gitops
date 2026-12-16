@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../bases/http
+namePrefix: api-
+labels:
+  - pairs:
+      team: team-a
+      service: api
+    includeSelectors: true
+    includeTemplates: true
+configMapGenerator:
+  - name: site
+    literals:
+      - index.html=team-a / api
+# The lab signs this build before Argo starts. Kyverno pins it at Pod admission.
+images:
+  - name: busybox
+    newName: localhost:5001/platform-lab/registry-smoke
+    newTag: 1.0.0
