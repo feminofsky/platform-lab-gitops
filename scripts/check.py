@@ -32,6 +32,7 @@ def validate(folder, team, namespace):
         kind, meta = obj['kind'], obj['metadata']
         key = (namespace, kind, meta['name'])
         require('namespace' not in meta and key not in resources, f'override or collision {key}')
+        require(meta['name'].startswith(service + '-'), 'service prefix must match directory')
         resources.add(key)
         if kind == 'Service':
             require(obj['spec'].get('type') == 'ClusterIP', 'internal Services only')
@@ -48,8 +49,10 @@ def validate(folder, team, namespace):
         require(spec['automountServiceAccountToken'] is False, 'no service account tokens')
         for c in spec['containers'] + spec.get('initContainers', []):
             image = c['image']
-            require(re.fullmatch(r'.+@sha256:[a-f0-9]{64}', image) or
-                    image == 'localhost:5001/platform-lab/registry-smoke:1.0.0', f'unapproved image {image}')
+            if app == 'team-a-api':
+                require(image == 'localhost:5001/platform-lab/registry-smoke:1.0.0', 'expected signed lab image')
+            else:
+                require(re.fullmatch(r'.+@sha256:[a-f0-9]{64}', image), f'unpinned image {image}')
             require(not c.get('securityContext', {}).get('privileged'), 'privileged container')
             for budget in ['requests', 'limits']:
                 require({'cpu','memory'} <= c['resources'][budget].keys(), 'missing resource budget')
