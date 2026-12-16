@@ -1,0 +1,42 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../bases/http
+namePrefix: payments-
+labels:
+  - pairs:
+      team: team-a
+      service: payments
+    includeSelectors: true
+    includeTemplates: true
+configMapGenerator:
+  - name: site
+    literals:
+      - image-digest=sha256:94ee5f0af95bc9d492a89c54ebeb452d73650d028e4477b32d676c987ccc5615
+# Keep the base's BusyBox DNS hook. Only the server runs the Go image.
+patches:
+  - target:
+      kind: Deployment
+      name: http
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: http
+      - op: remove
+        path: /spec/template/spec/containers/0/command
+      - op: replace
+        path: /spec/template/spec/containers/0/image
+        value: ghcr.io/feminofsky/payments-service@sha256:94ee5f0af95bc9d492a89c54ebeb452d73650d028e4477b32d676c987ccc5615
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/httpGet/path
+        value: /readyz
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe
+        value:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 10
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
