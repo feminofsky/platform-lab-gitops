@@ -1,0 +1,35 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.kube/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+*.pem
+*.p12
+*.key
+*.pfx
+secrets/
+*.secret.yaml
+*.secret.yml
+.docker/
+.DS_Store
+
+# Local infrastructure state, plans and inputs
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*.tofuvars
+*.tofuvars.json
+crash.log
+crash.*.log
+
+# Isolated home for the local kind provider
+/infra/kind/.lab-home/
+/infra/kind/platform-lab-config
+/terraform/envs/local-kind/.lab-home/
+/terraform/envs/local-kind/platform-lab-config

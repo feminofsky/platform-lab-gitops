@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../bases/http
+namePrefix: web-
+labels:
+  - pairs:
+      team: team-a
+      service: web
+    includeSelectors: true
+    includeTemplates: true
+configMapGenerator:
+  - name: site
+    literals:
+      - index.html=team-a / web
