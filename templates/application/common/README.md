@@ -9,6 +9,8 @@ curl -fsS http://localhost:8080/healthz
 curl -fsS http://localhost:8080/readyz
 ```
 
+The Python runtime omits SQLite and pip. The Node.js runtime omits npm and Yarn. Add dependencies at build time and review the resulting scans if you extend the starter.
+
 The root endpoint reports the service name and build revision. Customize readiness to reflect your dependencies before routing real traffic.
 
 ## Delivery
