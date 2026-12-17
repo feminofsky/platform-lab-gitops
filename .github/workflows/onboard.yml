@@ -1,0 +1,101 @@
+name: Create a service
+on:
+  # Exercise the real form renderer on tooling PRs without granting write access.
+  pull_request:
+    paths:
+      - .github/workflows/onboard.yml
+      - scripts/**
+      - bases/http/**
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: Team namespace
+        required: true
+        type: choice
+        options:
+          - team-a
+          - team-a-research
+          - team-b
+      service:
+        description: Service name (e.g. results-api)
+        required: true
+        type: string
+      preview_only:
+        description: Preview without creating a branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      file: ${{ steps.generate.outputs.file }}
+      content: ${{ steps.generate.outputs.content }}
+      app: ${{ steps.generate.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3
+      - id: generate
+        name: Render and validate without cluster access
+        env:
+          NAMESPACE: ${{ github.event_name == 'pull_request' && 'team-a-research' || inputs.namespace }}
+          SERVICE: ${{ github.event_name == 'pull_request' && format('preview-{0}', github.run_id) || inputs.service }}
+        run: |
+          python3 scripts/service.py new -- "$NAMESPACE" "$SERVICE" > "$RUNNER_TEMP/service.txt"
+          cat "$RUNNER_TEMP/service.txt"
+          file=$(git ls-files --others --exclude-standard -- teams/)
+          test -f "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "app=$NAMESPACE-$SERVICE" >> "$GITHUB_OUTPUT"
+          echo "content=$(base64 -w0 "$file")" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Validated HTTP starter'
+            echo
+            echo '~~~'
+            head -5 "$RUNNER_TEMP/service.txt"
+            echo '~~~'
+            echo '~~~yaml'
+            cat "$file"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  propose:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.preview_only
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Do not check out code or install dependencies in the write job.
+      - name: Create a review branch and a link to open the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ needs.prepare.outputs.file }}
+          APP: ${{ needs.prepare.outputs.app }}
+          CONTENT: ${{ needs.prepare.outputs.content }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          : "${APP:?}" "${FILE:?}" "${CONTENT:?}"
+          branch="onboard/$APP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [[ "$(gh api "$repo/branches/main" --jq .commit.sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Main has changed. Start a new run to validate against the latest catalog."
+            exit 1
+          fi
+          gh api --silent --method POST "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA"
+          gh api --silent --method PUT "$repo/contents/$FILE" -f branch="$branch" \
+            -f message="Onboard $APP" -f content="$CONTENT"
+          {
+            echo "## [Open the pull request for $APP]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)"
+            echo
+            echo 'Review the generated file and click **Create pull request**. The catalog check runs on the PR.'
+            echo 'Only a merge to main starts Argo CD deployment.'
+          } >> "$GITHUB_STEP_SUMMARY"
