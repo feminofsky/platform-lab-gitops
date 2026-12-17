@@ -7,9 +7,9 @@ FROM --platform=$BUILDPLATFORM python:3.14-alpine@sha256:f7fe79c2ed17558835aaeea
 COPY --from=base / /rootfs/
 ARG TARGETARCH
 RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac && \
-    apk_target() { apk --root /rootfs --arch "$arch" --no-network --no-scripts "$@"; } && \
+    apk_target() { apk --root /rootfs --arch "$arch" --no-network "$@"; } && \
     keep=$(apk_target info | grep -vxF -e .python-rundeps -e sqlite-libs) && \
-    apk_target add $keep && apk_target del .python-rundeps sqlite-libs && \
+    apk_target add --no-scripts $keep && apk_target del --no-scripts .python-rundeps sqlite-libs && \
     rm -rf /rootfs/usr/local/lib/python3.14/sqlite3 /rootfs/usr/local/lib/python3.14/lib-dynload/_sqlite3* && \
     rm -rf /rootfs/usr/local/bin/pip* /rootfs/usr/local/lib/python3.14/ensurepip \
            /rootfs/usr/local/lib/python3.14/site-packages/pip*
