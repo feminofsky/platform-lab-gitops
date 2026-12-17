@@ -1,0 +1,117 @@
+name: Delivery
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Unit tests in the pinned runtime
+        run: docker buildx build --target test --progress=plain .
+      - name: Reject mutable tags
+        run: |
+          if scripts/render.sh latest; then exit 1; fi
+          scripts/render.sh "sha256:$(printf '%064d' 1)" > /dev/null
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build, scan, generate SBOM and smoke-test on native CPU
+        run: scripts/check-image.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ github.ref == 'refs/heads/main' && 'dist/' || 'dist/sbom.cdx.json' }}
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: [test, image]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all tests and both image scans
+        run: test "${{ needs.test.result }}" = success && test "${{ needs.image.result }}" = success
+
+  publish:
+    if: github.repository == 'feminofsky/__APP__' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: image-*
+      - name: Publish scanned images, attest SBOMs and verify signed index
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish.sh
+      - name: Render signed deployment proposal
+        env:
+          DIGEST: ${{ steps.release.outputs.digest }}
+        run: scripts/render.sh "$DIGEST" > kustomization.yaml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gitops-__APP__
+          path: kustomization.yaml
+          if-no-files-found: error
+
+  propose:
+    if: github.repository == 'feminofsky/__APP__' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.GITOPS_CLIENT_ID != ''
+    needs: publish
+    environment: gitops
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.GITOPS_CLIENT_ID }}
+          private-key: ${{ secrets.GITOPS_PRIVATE_KEY }}
+          owner: feminofsky
+          repositories: platform-lab-gitops
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose signed digest for review
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: scripts/propose.sh "$DIGEST"
