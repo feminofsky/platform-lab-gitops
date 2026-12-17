@@ -21,3 +21,5 @@ jobs:
           python3 -m pip install --only-binary=:all: PyYAML==6.0.3
       - name: Render and validate every service
         run: python3 scripts/check.py
+      - name: Test service onboarding and namespace boundaries
+        run: python3 -m unittest discover -s tests -v

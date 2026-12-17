@@ -1,33 +1,26 @@
 """Render the directories Argo discovers and check the platform contract."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import yaml
 
-# Mirrors the destinations explicitly granted by platform-lab AppProjects.
-allowed = {'team-a': {'team-a', 'team-a-research'}, 'team-b': {'team-b'},
-           'platform': {'platform-tools'}}
-names = set()
-resources = set()
+from catalog import discover
 
 
-def require(ok, message):
-    if not ok:
-        raise SystemExit(f'{folder}: {message}')
+def validate(root, entry, resources):
+    folder, team, namespace = entry.folder, entry.team, entry.namespace
+    service, app = entry.name, entry.app
 
+    def require(ok, message):
+        if not ok:
+            raise ValueError(f'{folder}: {message}')
 
-def validate(folder, team, namespace):
-    service = folder.name
-    app = f'{namespace}-{service}'
-    require(namespace in allowed.get(team, ()), f'{team} cannot target {namespace}')
-    require(re.fullmatch('[a-z][a-z0-9-]*[a-z0-9]|[a-z]', service) and len(app) <= 53, 'invalid app name')
-    require(app not in names, f'collision on {app}')
-    names.add(app)
-    require((folder / 'kustomization.yaml').is_file(), 'missing Kustomization')
-    manifests = subprocess.check_output(['kubectl', 'kustomize', str(folder)], text=True)
+    manifests = subprocess.check_output(['kubectl', 'kustomize', str(folder)], cwd=root, text=True)
     objects = list(yaml.safe_load_all(manifests))
     kinds = {obj['kind'] for obj in objects}
-    require(kinds == {'Service', 'Deployment', 'ConfigMap', 'Job'}, f'unexpected resource set {kinds}')
+    require(len(objects) == 4 and kinds == {'Service', 'Deployment', 'ConfigMap', 'Job'},
+            f'expected exactly one Service, Deployment, ConfigMap and Job, got {len(objects)} objects {kinds}')
     for obj in objects:
         kind, meta = obj['kind'], obj['metadata']
         key = (namespace, kind, meta['name'])
@@ -35,6 +28,7 @@ def validate(folder, team, namespace):
         require(meta['name'].startswith(service + '-'), 'service prefix must match directory')
         resources.add(key)
         if kind == 'Service':
+            require(meta['name'] == service + '-http', 'DNS hook expects <service>-http')
             require(obj['spec'].get('type') == 'ClusterIP', 'internal Services only')
             require(obj['spec']['selector'] == {'component': 'server', 'team': team, 'service': service},
                     'selector must isolate this service')
@@ -56,22 +50,28 @@ def validate(folder, team, namespace):
             require(not c.get('securityContext', {}).get('privileged'), 'privileged container')
             for budget in ['requests', 'limits']:
                 require({'cpu','memory'} <= c['resources'][budget].keys(), 'missing resource budget')
-    print(f'{app} -> {namespace} ({len(objects)} resources)')
 
 
-for root, depth in [('teams', 4), ('platform', 2)]:
-    for folder in sorted(Path(root).rglob('*')):
-        if folder.is_symlink():
-            raise SystemExit(f'No symlinks in the catalog: {folder}')
-        if not folder.is_dir():
-            if folder.name == 'kustomization.yaml':
-                require(len(folder.parent.parts) == depth, 'wrong service folder depth')
-            continue
-        if len(folder.parts) == depth:
-            if root == 'teams':
-                validate(folder, *folder.parts[1:3])
-            else:
-                validate(folder, 'platform', 'platform-tools')
-if not names:
-    raise SystemExit('No services discovered')
-print('Validated', len(names), 'Applications')
+def check(root):
+    apps = discover(root)
+    resources = set()
+    for entry in apps.values():
+        validate(root, entry, resources)
+    return apps
+
+
+if __name__ == '__main__':
+    try:
+        apps = check(Path(__file__).resolve().parents[1])
+    except (ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error))
+    for entry in apps.values():
+        print(f'{entry.app} -> {entry.namespace} (4 resources)')
+    print('Validated', len(apps), 'Applications')
+    if os.getenv('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            print(f'## {len(apps)} validated applications\n', file=summary)
+            print('| Argo CD application | Namespace | Internal DNS after sync |', file=summary)
+            print('| --- | --- | --- |', file=summary)
+            for entry in apps.values():
+                print(f'| `{entry.app}` | `{entry.namespace}` | `{entry.dns}` |', file=summary)

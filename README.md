@@ -1,35 +1,69 @@
 # Platform lab GitOps
 
-Argo CD watches this repository's `main` branch. The [platform root](https://github.com/feminofsky/platform-lab/tree/main/gitops/apps)
-owns namespaces, AppProjects and ApplicationSets. Service folders contain workload resources only.
-Each discovered directory becomes an independently synced Application with pruning and self-healing.
+Request an internal HTTP service with a namespace and a service name. Argo CD discovers the new folder after the PR merges. You don't need Kubernetes credentials, Terraform or an Argo CD account to propose a service.
 
-| Owner | Namespace | Example services |
+## Create a service in GitHub
+
+1. Open [Create a service](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/onboard.yml) in **Actions**. Choose **Run workflow** on `main`. You need write access to this repository.
+2. Pick a namespace and enter a name such as `results-api`. Use **Preview without creating a branch** to see the generated file and addresses first.
+3. For a real proposal, leave preview unchecked. The run summary links to a comparison with `main`. Review the single new file and click **Create pull request**. The workflow creates a review branch only.
+4. Wait for the **catalog** check and review the application and namespace in its summary. Merge through a PR. Argo CD then creates the Application, syncs the workload and runs a PostSync DNS lookup.
+
+The platform team maintains the [ApplicationSets](https://github.com/feminofsky/platform-lab/blob/main/gitops/apps/catalog-sets.yaml) and [AppProjects](https://github.com/feminofsky/platform-lab/blob/main/gitops/apps/catalog-projects.yaml). The workflow derives the owner from the namespace. The choices reflect deployment destinations. They do not enforce per-user access within this repository.
+
+| Owner | Namespace | Existing examples |
 | --- | --- | --- |
-| Team A | team-a | api, web |
+| Team A | team-a | api, web, payments |
 | Team A | team-a-research | notebooks |
 | Team B | team-b | portal |
-| Platform | platform-tools | status |
+| Platform | platform-tools | status (platform-managed, excluded from the form) |
 
-These are small HTTP demo workloads. Default-deny still applies. A successful sync grants no extra network access.
+### Example for a research team
 
-## Add a service
+Choosing `team-a-research` and `results-api` gives the following proposed resources.
 
-1. Copy `teams/team-a/team-a/web` to a sibling directory such as `teams/team-a/team-a/search`.
-2. Change `namePrefix` to `search-`, the service label to `search` and the page text. For a different team also change the team label. Keep the destination namespace out of the YAML.
-3. Open a PR. The `catalog` check runs Kustomize and validates project destinations, selectors, names, image references and resource budgets without a cluster.
-4. Merge after checks pass. The directory generator discovers the new path and creates `team-a-search`. Watch the Deployment and PostSync Job in Argo CD. No per-service registration or local deployment command is needed.
+| Item | Value |
+| --- | --- |
+| Argo CD application | `team-a-research-results-api` |
+| AppProject | `team-a-services` |
+| File | `teams/team-a/team-a-research/results-api/kustomization.yaml` |
+| Deployment and internal Service | `results-api-http` |
+| In-cluster DNS | `results-api-http.team-a-research.svc.cluster.local` |
+| PostSync Job | `results-api-check` |
 
-Team folders follow `teams/<team>/<namespace>/<service>`. Platform services use `platform/<service>`.
-A new namespace requires a platform PR first. Add the labelled namespace and grant the owning AppProject that exact destination. Update the matching allowlist in `scripts/check.py` here. A new team also needs its own fixed-project ApplicationSet.
-Removing a service folder prunes its Application and managed resources. Review renames as deletions.
+The [shared HTTP starter](bases/http) serves a static page from a ConfigMap using a digest-pinned BusyBox image. It includes resource requests and limits, ownership labels, a non-root container, read-only root filesystem, readiness probe and an internal ClusterIP Service. Default-deny networking still applies. The DNS hook checks discovery only. Connecting a custom application image and authorizing service traffic require separate reviewed changes.
 
-## Checks at sync time
+## Work locally
 
-The shared HTTP base runs unprivileged, has a readiness probe and uses a PostSync Job to resolve its own Service via DNS.
-The local Team A API overlay uses the lab's signed registry image. Kyverno verifies and pins it at Pod admission.
-Other demos use digest-pinned BusyBox. The lab registry override is for kind only.
-The bootstrap builds and signs outside the cluster. No signing key or Kubernetes credentials are required in this repo.
-Quota, deliberate policy violations and the Hubble isolation probe stay in disposable platform CI.
+Use Python 3.9+, kubectl with Kustomize and PyYAML. Run from the repository root, preferably inside a Python virtual environment.
 
-Run `python3 scripts/check.py` locally with kubectl and PyYAML installed.
+```sh
+python3 -m pip install --only-binary=:all: PyYAML==6.0.3
+python3 scripts/service.py list
+python3 scripts/service.py preview team-a-research results-api
+```
+
+The list reflects the checkout. A preview renders and validates the full candidate catalog in a temporary directory. Neither command reads the cluster.
+
+To propose the example from a clean checkout of main, use the following commands with GitHub CLI.
+
+```sh
+git switch -c onboard/research-results
+python3 scripts/service.py new team-a-research results-api
+git add -- teams/team-a/team-a-research/results-api/kustomization.yaml
+git diff --cached
+git commit -m "Add Team A research results service"
+git push -u origin HEAD
+gh pr create --base main --fill
+```
+
+Run the same checks as CI with `python3 scripts/check.py` and `python3 -m unittest discover -s tests -v`. They render manifests locally without building a cluster.
+
+## Deployment and troubleshooting
+
+- Use lowercase letters, digits and hyphens. Start with a letter and end with a letter or digit. The full `<namespace>-<service>` name must be unique and at most 53 characters. One service name can be used in several namespaces.
+- An existing service is never overwritten. For a change, open a PR against its existing overlay. The [payments pipeline](https://github.com/feminofsky/payments-service) proposes a signed GHCR index by digest. The Team A API uses a signed local lab image.
+- If discovery stalls, check the merged path, ApplicationSet owner, sync revision and PostSync Job. A successful application shows **Synced**, **Healthy** and **Succeeded**. With local lab access, inspect `kubectl -n argocd get application team-a-research-results-api` and `kubectl -n team-a-research rollout status deployment/results-api-http`.
+- To remove a service, review a PR deleting its folder. Argo CD prunes that Application and its managed objects. Renaming a folder also removes the old Application.
+- A new namespace needs a platform PR for the namespace and AppProject grant, followed by an update to `OWNERS` in [catalog.py](scripts/catalog.py) and the [form choices](.github/workflows/onboard.yml). New teams also need a fixed-project ApplicationSet.
+- Keep registry credentials, signing keys and cluster access out of Git. The onboarding workflow needs no GitHub App private key. The cross-repository payments release automation has its own separate setup.
