@@ -1,0 +1,15 @@
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.kubeconfig
+kubeconfig
+secrets/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+/dist/
+/__APP__

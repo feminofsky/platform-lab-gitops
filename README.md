@@ -2,7 +2,29 @@
 
 Request an internal HTTP service with a namespace and a service name. Argo CD discovers the new folder after the PR merges. You don't need Kubernetes credentials, Terraform or an Argo CD account to propose a service.
 
-## Create a service in GitHub
+## Choose a starting point
+
+Use **Generate application** for a service you will develop. Use **Create a service** below for a static HTTP demo. Pick one route per namespace and service name.
+
+### Generate an application repository
+
+1. Open [Generate application](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/application.yml) on `main`. Choose a namespace, service name and runtime (`go`, `python` or `node`). For example, use `team-a-research`, `results-api` and `go`.
+2. Wait for both image scans and the AMD64 tests. Download the **source-go** artifact for this example, unzip it and extract the tarball. Run `make test` and `make run` inside the extracted folder. Check `http://localhost:8080/readyz`.
+3. The form is preview-only. You get the source, Dockerfile, delivery workflow and two CycloneDX SBOMs. No branch, repository, image release or deployment is created. Artifacts expire after seven days.
+
+With the [local prerequisites](#work-locally), generate the same starter without GitHub Actions.
+
+```sh
+python3 scripts/application.py team-a-research results-api go
+cd generated/team-a-research-results-api
+make test
+```
+
+**Publishing is optional.** From a reviewed checkout of catalog main, the owner can rerun the generator with a fresh output directory and `--create-public`. This creates a new public `feminofsky/<namespace>-<service>` repository, protects main with a PR and the **verify** check, and opens a bootstrap PR. It requires Git and GitHub CLI authenticated as the owner with repository administration and workflow write access. It uses fresh templates, so add your custom changes to the bootstrap branch. A failed setup can leave the new repository in place. Inspect it before retrying.
+
+Merging that bootstrap PR publishes a signed GHCR image. Before deployment, arrange pull access and a Kyverno rule for the new workflow identity. The payments rule only covers payments-service. The release provides a digest-pinned manifest for a catalog PR. Optional GitHub App automation is documented in the [generated README](templates/application/common/README.md). Argo CD sees the service only after the catalog PR merges.
+
+### Create a static service in GitHub
 
 1. Open [Create a service](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/onboard.yml) in **Actions**. Choose **Run workflow** on `main`. You need write access to this repository.
 2. Pick a namespace and enter a name such as `results-api`. Use **Preview without creating a branch** to see the generated file and addresses first.
@@ -65,5 +87,5 @@ Run the same checks as CI with `python3 scripts/check.py` and `python3 -m unitte
 - An existing service is never overwritten. For a change, open a PR against its existing overlay. The [payments pipeline](https://github.com/feminofsky/payments-service) proposes a signed GHCR index by digest. The Team A API uses a signed local lab image.
 - If discovery stalls, check the merged path, ApplicationSet owner, sync revision and PostSync Job. A successful application shows **Synced**, **Healthy** and **Succeeded**. With local lab access, inspect `kubectl -n argocd get application team-a-research-results-api` and `kubectl -n team-a-research rollout status deployment/results-api-http`.
 - To remove a service, review a PR deleting its folder. Argo CD prunes that Application and its managed objects. Renaming a folder also removes the old Application.
-- A new namespace needs a platform PR for the namespace and AppProject grant, followed by an update to `OWNERS` in [catalog.py](scripts/catalog.py) and the [form choices](.github/workflows/onboard.yml). New teams also need a fixed-project ApplicationSet.
+- A new namespace needs a platform PR for the namespace and AppProject grant, followed by an update to `OWNERS` in [catalog.py](scripts/catalog.py) and the form choices in [onboarding](.github/workflows/onboard.yml) and [generation](.github/workflows/application.yml). New teams also need a fixed-project ApplicationSet.
 - Keep registry credentials, signing keys and cluster access out of Git. The onboarding workflow needs no GitHub App private key. The cross-repository payments release automation has its own separate setup.

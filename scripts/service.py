@@ -31,10 +31,9 @@ configMapGenerator:
 """
 
 
-def onboard(root, namespace, name, *, preview):
-    if namespace not in OWNERS:
+def ensure_available(root, entry):
+    if entry.namespace not in OWNERS:
         raise ValueError(f'Choose a team namespace from {", ".join(OWNERS)}')
-    entry = Service(namespace, name)
     existing = discover(root)
     if entry.app in existing:
         raise ValueError(f'{entry.app} already exists at {existing[entry.app].folder}')
@@ -45,6 +44,11 @@ def onboard(root, namespace, name, *, preview):
             raise ValueError('This service path is ignored by Git. Choose a different name.')
         if ignored.returncode != 1:
             ignored.check_returncode()
+
+
+def onboard(root, namespace, name, *, preview):
+    entry = Service(namespace, name)
+    ensure_available(root, entry)
     content = overlay(entry)
     # Validate in isolation so failed renders and previews leave no service behind.
     with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,94 @@
+name: Generate application
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: Team namespace
+        required: true
+        type: choice
+        options: [team-a, team-a-research, team-b]
+      service:
+        description: Service name (e.g. results-api)
+        type: string
+        required: true
+      language:
+        description: Runtime
+        required: true
+        type: choice
+        options: [go, python, node]
+  pull_request:
+    paths:
+      - .github/workflows/application.yml
+      - scripts/application.py
+      - scripts/catalog.py
+      - templates/application/**
+      - tests/test_applications.py
+
+# A generation request never creates repositories, publishes images or writes to the catalog.
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ github.event_name == 'pull_request' && fromJSON('["go","python","node"]') || fromJSON(format('["{0}"]', inputs.language)) }}
+        arch: [amd64, arm64]
+    env:
+      LANGUAGE: ${{ matrix.language }}
+      ARCH: ${{ matrix.arch }}
+      NAMESPACE: ${{ github.event_name == 'pull_request' && 'team-a-research' || inputs.namespace }}
+      SERVICE: ${{ github.event_name == 'pull_request' && format('sample-{0}', github.run_id) || inputs.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate repository and validate the GitOps overlay
+        run: |
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3
+          python3 scripts/application.py --out "$RUNNER_TEMP/output" -- "$NAMESPACE" "$SERVICE" "$LANGUAGE"
+          echo "APP=$NAMESPACE-$SERVICE" >> "$GITHUB_ENV"
+      - name: Test the archived source in its pinned runtime
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/output/$APP.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked/$APP"
+          docker buildx build --target test --progress=plain .
+      - name: Build, scan, produce the SBOM and smoke-test on native CPU
+        run: |
+          cd "$RUNNER_TEMP/output/$APP"
+          scripts/check-image.sh "$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbom-${{ matrix.language }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/output/*/dist/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.arch == 'amd64'
+        id: source
+        with:
+          name: source-${{ matrix.language }}
+          path: ${{ runner.temp }}/output/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Show preview
+        if: matrix.arch == 'amd64'
+        env:
+          ARCHIVE: ${{ steps.source.outputs.artifact-url }}
+        run: |
+          {
+            echo "## $APP"
+            echo
+            echo "[Download $LANGUAGE source]($ARCHIVE)"
+            echo
+            echo "Target namespace · $NAMESPACE"
+            echo
+            echo "Internal DNS after deployment · $SERVICE-http.$NAMESPACE.svc.cluster.local"
+            echo
+            echo "Preview only. No repository, release or workload was created."
+          } >> "$GITHUB_STEP_SUMMARY"

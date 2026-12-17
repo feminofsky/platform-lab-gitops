@@ -37,3 +37,4 @@ crash.*.log
 # Python catalog tools
 __pycache__/
 *.pyc
+/generated/
