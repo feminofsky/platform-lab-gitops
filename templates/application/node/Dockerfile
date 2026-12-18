@@ -9,9 +9,15 @@ RUN node --test
 # Prepare the target filesystem with native tools, including when cross-building.
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 COPY --from=base / /rootfs/
+ARG TARGETARCH
 RUN rm -rf /rootfs/usr/local/lib/node_modules /rootfs/opt/yarn* \
            /rootfs/usr/local/bin/npm /rootfs/usr/local/bin/npx /rootfs/usr/local/bin/yarn* \
            /rootfs/usr/local/bin/corepack
+
+# Patch CVE-2026-124747 in the target architecture without executing target binaries.
+RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac && \
+    apk --root /rootfs --arch "$arch" --no-cache add --no-scripts --upgrade \
+        'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'
 
 FROM scratch
 COPY --from=runtime /rootfs/ /

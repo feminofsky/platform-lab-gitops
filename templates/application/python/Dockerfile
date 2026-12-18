@@ -14,6 +14,11 @@ RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1
     rm -rf /rootfs/usr/local/bin/pip* /rootfs/usr/local/lib/python3.14/ensurepip \
            /rootfs/usr/local/lib/python3.14/site-packages/pip*
 
+# Patch CVE-2026-124747 in the target architecture without executing target binaries.
+RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac && \
+    apk --root /rootfs --arch "$arch" --no-cache add --no-scripts --upgrade \
+        'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'
+
 FROM scratch AS server
 COPY --from=runtime /rootfs/ /
 WORKDIR /app
