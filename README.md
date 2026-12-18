@@ -2,13 +2,27 @@
 
 Request an internal HTTP service with a namespace and a service name. Argo CD discovers the new folder after the PR merges. You don't need Kubernetes credentials, Terraform or an Argo CD account to propose a service.
 
+## Find a research environment
+
+Request a time-limited namespace through [Research environments](https://github.com/feminofsky/platform-lab/actions/workflows/environments.yml). Wait for platform review, merge, Argo CD sync and the five Kyverno baseline resources before submitting a workload. Both service forms accept the exact namespace name, for example `team-a-env-genomics`. A name alone gives no access. The catalog checks both team ownership and a unique in-cluster destination on the correct AppProject in platform main.
+
+The three permanent team namespaces below remain available. GitHub Actions reads the approved manifests from platform main on every run. For local work with research environments, point to a current, trusted checkout of platform main. Without that setting the CLI knows only the permanent destinations and rejects unknown names.
+
+```sh
+export PLATFORM_LAB_ROOT=/absolute/path/to/platform-lab
+python3 scripts/service.py namespaces
+python3 scripts/service.py preview team-a-env-genomics results-api
+```
+
+The environment cost centre is applied to both the Deployment and DNS Job templates. At 00:00 UTC on the expiry date, the generators stop accepting new services and PR checks reject additions or edits under the expired path. Existing workloads keep running. Removal-only changes are allowed so a team can drain its environment. Renew or retire it through the platform workflow. Rerun checks before merging long-lived PRs because an earlier result does not refresh when a date or external grant changes.
+
 ## Choose a starting point
 
 Use **Generate application** for a service you will develop. Use **Create a service** below for a static HTTP demo. Pick one route per namespace and service name.
 
 ### Generate an application repository
 
-1. Open [Generate application](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/application.yml) on `main`. Choose a namespace, service name and runtime (`go`, `python` or `node`). For example, use `team-a-research`, `results-api` and `go`.
+1. Open [Generate application](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/application.yml) on `main`. Enter an approved namespace, service name and runtime (`go`, `python` or `node`). For example, use `team-a-research`, `results-api` and `go`.
 2. Wait for both image scans and the AMD64 tests. Download the **source-go** artifact for this example, unzip it and extract the tarball. Run `make test` and `make run` inside the extracted folder. Check `http://localhost:8080/readyz`.
 3. The form is preview-only. You get the source, Dockerfile, delivery workflow and two CycloneDX SBOMs. No branch, repository, image release or deployment is created. Artifacts expire after seven days.
 
@@ -55,7 +69,7 @@ The owner command checks catalog main and renders the proposed policy against pl
 ### Create a static service in GitHub
 
 1. Open [Create a service](https://github.com/feminofsky/platform-lab-gitops/actions/workflows/onboard.yml) in **Actions**. Choose **Run workflow** on `main`. You need write access to this repository.
-2. Pick a namespace and enter a name such as `results-api`. Use **Preview without creating a branch** to see the generated file and addresses first.
+2. Enter an approved namespace and a name such as `results-api`. Use **Preview without creating a branch** to see the generated file and addresses first.
 3. For a real proposal, leave preview unchecked. The run summary links to a comparison with `main`. Review the single new file and click **Create pull request**. The workflow creates a review branch only.
 4. Wait for the **catalog** check and review the application and namespace in its summary. Merge through a PR. Argo CD then creates the Application, syncs the workload and runs a PostSync DNS lookup.
 
@@ -115,5 +129,5 @@ Run the same checks as CI with `python3 scripts/check.py` and `python3 -m unitte
 - An existing service is never overwritten. For a change, open a PR against its existing overlay. The [payments pipeline](https://github.com/feminofsky/payments-service) proposes a signed GHCR index by digest. The Team A API uses a signed local lab image.
 - If discovery stalls, check the merged path, ApplicationSet owner, sync revision and PostSync Job. A successful application shows **Synced**, **Healthy** and **Succeeded**. With local lab access, inspect `kubectl -n argocd get application team-a-research-results-api` and `kubectl -n team-a-research rollout status deployment/results-api-http`.
 - To remove a service, review a PR deleting its folder. Argo CD prunes that Application and its managed objects. Renaming a folder also removes the old Application.
-- A new namespace needs a platform PR for the namespace and AppProject grant, followed by an update to `OWNERS` in [catalog.py](scripts/catalog.py) and the form choices in [onboarding](.github/workflows/onboard.yml) and [generation](.github/workflows/application.yml). New teams also need a fixed-project ApplicationSet.
+- Request additional research destinations through the platform workflow. A new team still requires a platform review, a fixed-project ApplicationSet and corresponding ownership and grant checks.
 - Keep registry credentials, signing keys and cluster access out of Git. The onboarding workflow needs no GitHub App private key. The cross-repository payments release automation has its own separate setup.

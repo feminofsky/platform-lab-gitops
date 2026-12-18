@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from catalog import OWNERS, Service, discover
+from catalog import PERMANENT, Service, discover
 from check import check
 from service import onboard, overlay
 
@@ -34,12 +34,12 @@ class Onboarding(unittest.TestCase):
         self.assertEqual(list(discover(self.root)), ['team-a-web'])
 
     def test_same_service_in_multiple_namespaces(self):
-        for namespace in OWNERS:
+        for namespace in PERMANENT:
             entry = onboard(self.root, namespace, 'results-api', preview=False)
-            expected = Path('teams', OWNERS[namespace], namespace, 'results-api')
+            expected = Path('teams', PERMANENT[namespace], namespace, 'results-api')
             self.assertEqual(entry.folder, expected)
             self.assertEqual([f.name for f in (self.root / expected).iterdir()], ['kustomization.yaml'])
-        self.assertEqual(len(check(self.root)), len(OWNERS) + 1)
+        self.assertEqual(len(check(self.root)), len(PERMANENT) + 1)
 
     def test_rendered_starter(self):
         entry = onboard(self.root, 'team-b', 'on', preview=False)
@@ -89,8 +89,9 @@ class Onboarding(unittest.TestCase):
             onboard(self.root, 'team-b', 'bad', preview=False)
         self.assertFalse((self.root / 'teams/team-b').exists())
 
-    def test_form_and_cli_offer_identical_namespaces(self):
-        # PyYAML recognizes the unquoted workflow key "on" as True.
-        flow = yaml.safe_load((ROOT / '.github/workflows/onboard.yml').read_text())
-        inputs = flow.get('on', flow.get(True))['workflow_dispatch']['inputs']
-        self.assertCountEqual(inputs['namespace']['options'], OWNERS)
+    def test_forms_accept_namespace_names_for_server_side_validation(self):
+        for workflow in ('onboard', 'application'):
+            flow = yaml.safe_load((ROOT / f'.github/workflows/{workflow}.yml').read_text())
+            inputs = flow.get('on', flow.get(True))['workflow_dispatch']['inputs']
+            self.assertEqual(inputs['namespace']['type'], 'string')
+            self.assertTrue(inputs['namespace']['required'])

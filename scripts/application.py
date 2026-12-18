@@ -38,7 +38,7 @@ def generate(entry, language, out, catalog=ROOT):
         raise ValueError(f'Output already exists: {target}')
     runtime, test, run, sources = LANGUAGES[language]
     values = {'APP': entry.app, 'TEAM': entry.team, 'NAME': entry.name, 'NS': entry.namespace,
-              'LANG': language, 'RUNTIME': runtime, 'TEST': test, 'RUN': run}
+              'COSTLABELS': entry.cost_labels, 'LANG': language, 'RUNTIME': runtime, 'TEST': test, 'RUN': run}
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)

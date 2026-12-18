@@ -5,7 +5,7 @@ import re
 import subprocess
 import yaml
 
-from catalog import discover
+from catalog import discover, ENVIRONMENTS, expired
 
 
 def validate(root, entry, resources):
@@ -39,6 +39,8 @@ def validate(root, entry, resources):
         template = obj['spec']['template']
         labels = template['metadata']['labels']
         require(labels['team'] == team and labels['service'] == service and labels['cost-centre'], 'wrong labels')
+        if namespace in ENVIRONMENTS:
+            require(labels['cost-centre'] == ENVIRONMENTS[namespace][1], 'wrong environment cost centre')
         spec = template['spec']
         require(spec['automountServiceAccountToken'] is False, 'no service account tokens')
         for c in spec['containers'] + spec.get('initContainers', []):
@@ -60,9 +62,21 @@ def check(root):
     return apps
 
 
+def check_expired_changes(paths):
+    # Deletions are excluded by the caller so an expired environment can drain.
+    for path in paths:
+        parts = Path(path).parts
+        if len(parts) >= 4 and parts[0] == 'teams' and expired(parts[2]):
+            raise ValueError(f'{parts[2]} has expired. Only removals are allowed until renewal.')
+
+
 if __name__ == '__main__':
     try:
         apps = check(Path(__file__).resolve().parents[1])
+        if os.getenv('GITHUB_EVENT_NAME') == 'pull_request':
+            check_expired_changes(subprocess.check_output(
+                ['git', 'diff', '--name-only', '--no-renames', '--diff-filter=d', '-z', 'HEAD^1', 'HEAD'],
+                text=True).split('\0'))
     except (ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error))
     for entry in apps.values():
