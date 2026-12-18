@@ -9,13 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       namespace:
-        description: Team namespace
+        description: Approved namespace (team-a, team-a-research, team-b or a current environment)
+        type: string
         required: true
-        type: choice
-        options:
-          - team-a
-          - team-a-research
-          - team-b
       service:
         description: Service name (e.g. results-api)
         required: true
@@ -41,6 +37,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Read the approved destinations from platform main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: feminofsky/platform-lab
+          ref: main
+          path: .platform
+          sparse-checkout: gitops/apps
+          persist-credentials: false
+      - run: echo "PLATFORM_LAB_ROOT=$GITHUB_WORKSPACE/.platform" >> "$GITHUB_ENV"
       - run: |
           python3 -m pip install --only-binary=:all: PyYAML==6.0.3
       - id: generate

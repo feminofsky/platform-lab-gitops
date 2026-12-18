@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
-from catalog import OWNERS, Service, discover
+from catalog import OWNERS, Service, discover, expired, ENVIRONMENTS
 from check import check
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +24,7 @@ labels:
       service: "{entry.name}"
     includeSelectors: true
     includeTemplates: true
-configMapGenerator:
+{entry.cost_labels}configMapGenerator:
   - name: site
     literals:
       - index.html={entry.namespace} / {entry.name}
@@ -34,6 +34,8 @@ configMapGenerator:
 def ensure_available(root, entry):
     if entry.namespace not in OWNERS:
         raise ValueError(f'Choose a team namespace from {", ".join(OWNERS)}')
+    if expired(entry.namespace):
+        raise ValueError(f'{entry.namespace} has expired. Renew it in platform-lab first.')
     existing = discover(root)
     if entry.app in existing:
         raise ValueError(f'{entry.app} already exists at {existing[entry.app].folder}')
@@ -70,6 +72,7 @@ def onboard(root, namespace, name, *, preview):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('namespaces', help='List destinations and expiry dates')
     commands.add_parser('list', help='List applications declared in this checkout')
     for action in ('preview', 'new'):
         cmd = commands.add_parser(action, help='Validate an HTTP starter' if action == 'preview'
@@ -77,6 +80,14 @@ def main():
         cmd.add_argument('namespace', choices=sorted(OWNERS))
         cmd.add_argument('service')
     args = parser.parse_args()
+    if args.action == 'namespaces':
+        for ns, owner in sorted(OWNERS.items()):
+            details = 'permanent'
+            if ns in ENVIRONMENTS:
+                _, cost, expiry = ENVIRONMENTS[ns]
+                details = f'{cost} {expiry} {"expired" if expired(ns) else "active"}'
+            print(ns, owner, details)
+        return
     if args.action == 'list':
         print(f'{"APPLICATION":<34} {"NAMESPACE":<20} INTERNAL DNS')
         for entry in discover(ROOT).values():

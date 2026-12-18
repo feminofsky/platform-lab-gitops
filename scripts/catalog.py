@@ -1,10 +1,63 @@
 """Paths and names shared by service onboarding and catalog validation."""
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
+import os
 from pathlib import Path
 import re
 
-# Mirrors the namespaces granted in platform-lab's AppProjects.
-OWNERS = {'team-a': 'team-a', 'team-a-research': 'team-a', 'team-b': 'team-b'}
+import yaml
+
+PERMANENT = {'team-a': 'team-a', 'team-a-research': 'team-a', 'team-b': 'team-b'}
+
+
+def inventory(root):
+    """Read data only. An environment needs both a platform namespace and its exact team grant."""
+    apps = Path(root) / 'gitops/apps'
+    grants = {}
+    for project in yaml.safe_load_all((apps / 'catalog-projects.yaml').read_text()):
+        if project['kind'] != 'AppProject':
+            raise ValueError('Unexpected project document')
+        for dest in project['spec']['destinations']:
+            name = dest['namespace']
+            if name in grants or dest != {'namespace': name, 'server': 'https://kubernetes.default.svc'}:
+                raise ValueError(f'Duplicate or unsafe destination {name}')
+            grants[name] = project['metadata']['name']
+    seen, environments = set(), {}
+    for obj in yaml.safe_load_all((apps / 'team-namespaces.yaml').read_text()):
+        meta = obj['metadata']
+        name, labels = meta['name'], meta['labels']
+        if obj['kind'] != 'Namespace' or name in seen:
+            raise ValueError(f'Invalid namespace {name}')
+        seen.add(name)
+        team = 'platform' if name == 'platform-tools' else 'team-' + labels['platform/team']
+        if grants.get(name) != team + '-services':
+            raise ValueError(f'Missing or mismatched grant for {name}')
+        if name == 'platform-tools':
+            continue
+        if name in PERMANENT:
+            if team != PERMANENT[name]:
+                raise ValueError(f'Wrong owner for {name}')
+            continue
+        cost = labels['cost-centre']
+        slug = name.removeprefix(team + '-env-')
+        if (team not in ('team-a', 'team-b') or labels.get('team') != team or slug == name or
+                labels.get('platform-lab.dev/managed') != 'self-service' or
+                not all(isinstance(v, str) and re.fullmatch('[a-z]([a-z0-9-]{0,22}[a-z0-9])?', v)
+                        for v in (slug, cost))):
+            raise ValueError(f'Invalid platform environment {name}')
+        expires = date.fromisoformat(meta['annotations']['platform-lab.dev/expires-on'])
+        environments[name] = (team, cost, expires)
+    if seen != set(grants) or not set(PERMANENT) <= seen:
+        raise ValueError('Incomplete platform namespace inventory')
+    return environments
+
+
+def expired(namespace):
+    return namespace in ENVIRONMENTS and datetime.now(timezone.utc).date() >= ENVIRONMENTS[namespace][2]
+
+
+ENVIRONMENTS = inventory(os.environ['PLATFORM_LAB_ROOT']) if 'PLATFORM_LAB_ROOT' in os.environ else {}
+OWNERS = {**PERMANENT, **{ns: info[0] for ns, info in ENVIRONMENTS.items()}}
 
 
 @dataclass(frozen=True)
@@ -25,6 +78,13 @@ class Service:
     @property
     def team(self):
         return 'platform' if self.namespace == 'platform-tools' else OWNERS[self.namespace]
+
+    @property
+    def cost_labels(self):
+        if self.namespace not in ENVIRONMENTS:
+            return ''
+        cost = ENVIRONMENTS[self.namespace][1]
+        return f'  - pairs:\n      cost-centre: "{cost}"\n    includeTemplates: true\n'
 
     @property
     def app(self):

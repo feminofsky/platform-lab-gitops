@@ -9,7 +9,7 @@ labels:
       service: "__NAME__"
     includeSelectors: true
     includeTemplates: true
-configMapGenerator:
+__COSTLABELS__configMapGenerator:
   - name: site
     literals:
       - image-digest=__DIGEST__
