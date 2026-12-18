@@ -25,7 +25,8 @@ LANGUAGES = {
 }
 # Use an explicit file list so local files, credentials and generated artifacts never ship.
 COMMON = ['.github/CODEOWNERS', '.github/workflows/delivery.yml', '.gitignore',
-          'Makefile', 'README.md', 'deploy/kustomization.yaml.tmpl', 'scripts/check-image.sh',
+          'Makefile', 'README.md', 'deploy/kustomization.yaml.tmpl', 'deploy/signature.yaml',
+          'scripts/check-trust.py', 'scripts/check-image.sh',
           'scripts/publish.sh', 'scripts/propose.sh', 'scripts/render.sh']
 
 
@@ -78,11 +79,12 @@ def package(repo):
     return archive
 
 
-def provision(repo, language):
+def provision(repo, language, *, before_bootstrap=None):
     """Create only a fresh owner repository. No edits to existing repositories."""
-    if os.getenv('GITHUB_ACTIONS'):
+    if os.getenv('GITHUB_ACTIONS') or os.getenv('CI'):
         raise ValueError('Public repository creation runs only on the owner workstation')
     env = dict(os.environ, GH_HOST='github.com', GIT_TERMINAL_PROMPT='0')
+    env.pop('GH_DEBUG', None)
     full = f'{OWNER}/{repo.name}'
 
     def api(method, endpoint, **data):
@@ -105,6 +107,8 @@ def provision(repo, language):
     api('PUT', f'repos/{full}/branches/main/protection', enforce_admins=True, restrictions=None,
         required_status_checks={'strict': False, 'checks': [{'context': 'verify', 'app_id': 15368}]},
         required_pull_request_reviews={'required_approving_review_count': 0})
+    if before_bootstrap:
+        before_bootstrap(full)
     with TemporaryDirectory() as tmp:
         checkout = Path(tmp) / 'checkout'
 
@@ -136,9 +140,19 @@ def main():
     parser.add_argument('name')
     parser.add_argument('language', choices=sorted(LANGUAGES))
     parser.add_argument('--out', type=Path, default=ROOT / 'generated')
-    parser.add_argument('--create-public', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--onboard-public', action='store_true',
+                       help='Create a protected public repo, configure delivery and propose platform trust')
+    parser.add_argument('--client-id', help='Dedicated GitHub App client ID')
+    parser.add_argument('--app-key', type=Path, help='Absolute path to a private PEM outside Git')
+    modes.add_argument('--create-public', action='store_true',
                         help='Create a new public personal repository and open a bootstrap PR using gh')
     args = parser.parse_args()
+    if args.onboard_public:
+        if not args.client_id or not args.app_key:
+            parser.error('--onboard-public requires --client-id and --app-key')
+    elif args.client_id or args.app_key:
+        parser.error('App settings require --onboard-public')
     entry = Service(args.namespace, args.name)
     out = args.out.resolve()
     if any(out.is_relative_to(ROOT / d) for d in ('teams', 'platform', 'bases', '.git', 'templates')):
@@ -148,7 +162,10 @@ def main():
     repo = generate(entry, args.language, out)
     print(f'Source: {repo}\nArchive: {package(repo)}')
     print(f'Repository: {OWNER}/{entry.app}\nCatalog: {entry.folder}/kustomization.yaml')
-    if args.create_public:
+    if args.onboard_public:
+        from onboarding import onboard
+        onboard(repo, args.language, args.client_id, args.app_key, provision)
+    elif args.create_public:
         provision(repo, args.language)
 
 

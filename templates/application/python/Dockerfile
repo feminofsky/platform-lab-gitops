@@ -14,6 +14,17 @@ RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1
     rm -rf /rootfs/usr/local/bin/pip* /rootfs/usr/local/lib/python3.14/ensurepip \
            /rootfs/usr/local/lib/python3.14/site-packages/pip*
 
+# Neither service needs a shell or BusyBox utilities. Keep the TLS bundle
+# and runtime libraries. Operate on the target package database offline.
+RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac && \
+    apk_target() { apk --root /rootfs --arch "$arch" --no-network "$@"; } && \
+    keep=$(apk_target info | grep -vxF -e busybox -e busybox-binsh -e ssl_client) && \
+    apk_target add --no-scripts $keep && \
+    apk_target del --no-scripts --rdepends busybox busybox-binsh ssl_client && \
+    test ! -e /rootfs/bin/busybox && test ! -e /rootfs/usr/bin/ssl_client && \
+    test -s /rootfs/etc/ssl/certs/ca-certificates.crt && \
+    test -s /rootfs/lib/apk/db/installed
+
 FROM scratch AS server
 COPY --from=runtime /rootfs/ /
 WORKDIR /app
@@ -21,7 +32,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 FROM server AS test
 COPY test_server.py .
-RUN python3 -m unittest -v
+RUN ["python3", "-m", "unittest", "-v"]
 
 FROM server
 ARG REVISION=dev

@@ -90,9 +90,28 @@ jobs:
           path: kustomization.yaml
           if-no-files-found: error
 
-  propose:
+  eligibility:
     if: github.repository == 'feminofsky/__APP__' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.GITOPS_CLIENT_ID != ''
     needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check public pull access and merged platform trust before requesting credentials
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "ghcr.io/feminofsky/__APP__@$DIGEST" > /dev/null
+          git clone --depth 1 --branch main --single-branch --no-tags \
+            https://github.com/feminofsky/platform-lab.git "$RUNNER_TEMP/platform"
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3
+          python3 scripts/check-trust.py "$RUNNER_TEMP/platform/policies/kyverno"
+          git -C "$RUNNER_TEMP/platform" rev-parse HEAD
+
+  propose:
+    needs: [publish, eligibility]
     environment: gitops
     runs-on: ubuntu-24.04
     timeout-minutes: 5
