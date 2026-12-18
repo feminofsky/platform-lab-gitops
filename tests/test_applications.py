@@ -78,7 +78,7 @@ class Applications(unittest.TestCase):
             gh.assert_not_called()
 
     def test_wrong_account_stops_before_creation(self):
-        with patch.dict(os.environ, {'GITHUB_ACTIONS': ''}), patch('subprocess.run') as run, \
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': '', 'CI': ''}), patch('subprocess.run') as run, \
                 patch('subprocess.check_output', return_value='other'):
             with self.assertRaisesRegex(ValueError, 'Authenticate'):
                 provision(self.root / self.entry.app, 'python')

@@ -20,9 +20,37 @@ cd generated/team-a-research-results-api
 make test
 ```
 
-**Publishing is optional.** From a reviewed checkout of catalog main, the owner can rerun the generator with a fresh output directory and `--create-public`. This creates a new public `feminofsky/<namespace>-<service>` repository, protects main with a PR and the **verify** check, and opens a bootstrap PR. It requires Git and GitHub CLI authenticated as the owner with repository administration and workflow write access. It uses fresh templates, so add your custom changes to the bootstrap branch. A failed setup can leave the new repository in place. Inspect it before retrying.
+### Onboard a new application with automated delivery
 
-Merging that bootstrap PR publishes a signed GHCR image. Before deployment, arrange pull access and a Kyverno rule for the new workflow identity. The payments rule only covers payments-service. The release provides a digest-pinned manifest for a catalog PR. Optional GitHub App automation is documented in the [generated README](templates/application/common/README.md). Argo CD sees the service only after the catalog PR merges.
+The Actions form stays read-only. Preview the generated source first, including `deploy/signature.yaml`. Use one of the following owner workflows from a reviewed checkout of catalog main. They create new **public** repositories and cannot adopt an existing one.
+
+| Option | Outcome |
+| --- | --- |
+| No flag | Local source archive, proposed trust policy and temporary overlay validation |
+| `--create-public` | Protected application repository and bootstrap PR, with manual deployment proposals |
+| `--onboard-public` | Same bootstrap plus a separate platform trust PR and automatic release PRs |
+
+**Owner setup** requires Git, OpenSSL, the local prerequisites below and GitHub CLI authenticated as `feminofsky` with public repository creation, administration, workflow, environment and PR access. Protect catalog main with required PRs, the `catalog` check and admin enforcement. Setup will stop if these protections are missing.
+
+Create a dedicated private GitHub App for this service. Disable webhooks, grant only Contents and Pull requests read/write plus mandatory metadata access, and install it **only** on `feminofsky/platform-lab-gitops`. Verify the installation and client ID before running the command. Use a dedicated key outside Git with mode 600. Never paste a key into a request, log or command argument. Application main maintainers can change the workflow, so grant write access only to trusted maintainers. The App has catalog-wide branch write access, not folder-level isolation.
+
+Example for a new service, after approval to create its public repository and configure its GitHub environment. Set `APP_CLIENT_ID` to the client ID, and `APP_KEY_PATH` to the absolute PEM filename on the owner workstation. Use a fresh output directory.
+
+```sh
+python3 scripts/application.py team-a-research results-api go \
+  --out generated/onboard-results --onboard-public \
+  --client-id "$APP_CLIENT_ID" --app-key "$APP_KEY_PATH"
+```
+
+The owner command checks catalog main and renders the proposed policy against platform main before creating anything remotely. It sets the new repository's required `verify` check and PR rule for admins too. The lab allows owner self-merge with zero required approvals. It verifies the `gitops` environment permits only the branch `main`, sends the key via stdin to GitHub CLI and enables proposals last. It does not change the catalog or merge any PR.
+
+**Review in this order**
+
+1. **Platform trust PR** in `platform-lab`. Review the two-file change under `policies/kyverno`. The policy binds this GHCR repository to the exact main workflow identity. Wait for platform CI, merge after review and confirm the Argo CD `kyverno-policies` application is synced and the ImageValidatingPolicy is ready.
+2. **Bootstrap PR** in the new application repository. Review CODEOWNERS and the delivery workflow, then merge when `verify` passes. This publishes the signed GHCR index and attests both architecture SBOMs. Automatic proposals require anonymous read access. If the new package is private, leave it private unless public access is approved. After enabling public access, rerun the failed jobs. The eligibility job checks the digest can be read and the rendered policy in platform main matches exactly before the App token job can run. It cannot verify live cluster readiness.
+3. **Release PR** in this catalog. Review the single digest-pinned overlay, source commit, signing evidence and `catalog` result. Merging triggers Argo CD sync. Check rollout, readiness and the DNS hook. Revert the catalog change through a PR to roll back. Remove trust only after the workload has been retired.
+
+**Recovery**. There is no automatic deletion or rollback of remote resources. If setup stops, inspect the new repository, its protections, environment and open PRs before completing missing steps manually. Never rerun creation to overwrite an existing repository. If an App key must be replaced, revoke it at the App and update the environment secret. For a failed eligibility check, fix the package visibility or restore the reviewed policy, then rerun failed jobs. For a custom overlay, use the release artifact to update the digest by hand. Closed deployment PRs stay closed on retries.
 
 ### Create a static service in GitHub
 

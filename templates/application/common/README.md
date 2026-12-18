@@ -21,8 +21,7 @@ After merge, [Delivery](.github/workflows/delivery.yml) publishes the scanned im
 
 ## Request deployment
 
-1. Confirm the workload can pull the image. Ask the platform owner to configure Kyverno for the GitHub Actions issuer and `https://github.com/feminofsky/__APP__/.github/workflows/delivery.yml@refs/heads/main`. The lab payments policy covers only payments-service.
-2. Place the artifact's `kustomization.yaml` at `teams/__TEAM__/__NS__/__NAME__/kustomization.yaml` in [the catalog](https://github.com/feminofsky/platform-lab-gitops). Open a review PR. For subsequent releases preserve any local customization and update only the digest.
-3. Once approved and merged, Argo CD discovers `__APP__`. Check sync, health and the PostSync DNS hook. Network access is subject to the namespace policies. Revert the catalog commit through a PR to roll back.
-
-For automatic proposals, configure a dedicated GitHub App installed only on the catalog with Contents and Pull requests write permissions. Restrict the `gitops` environment to the main branch and set its secret `GITOPS_PRIVATE_KEY`. Set the repository variable `GITOPS_CLIENT_ID` last. The job skips proposals until configured, never merges, and stops if replacing a custom overlay would discard edits. Never commit a key or kubeconfig.
+1. Review [the proposed policy](deploy/signature.yaml) in the platform trust PR. Wait for Argo CD to sync it and for `verify-__APP__` to be ready. Only the exact `https://github.com/feminofsky/__APP__/.github/workflows/delivery.yml@refs/heads/main` identity is expected.
+2. With [automated onboarding](https://github.com/feminofsky/platform-lab-gitops#onboard-a-new-application-with-automated-delivery), a separate job checks anonymous access to the signed digest and compares the rendered policy in platform main with the expected document. Only then can the main-only GitHub App job open a [catalog PR](https://github.com/feminofsky/platform-lab-gitops/pulls). A new GHCR package may require owner approval for public read access. Resolve any eligibility failure before rerunning failed jobs.
+3. Without App setup, review the release artifact and propose its `kustomization.yaml` at `teams/__TEAM__/__NS__/__NAME__/kustomization.yaml` manually. Preserve custom overlay settings on subsequent releases.
+4. After catalog review and merge, check that Argo CD discovers `__APP__`, syncs the deployment and completes the PostSync DNS hook. Revert the catalog change by PR to roll back. Never commit credentials or kubeconfigs.
