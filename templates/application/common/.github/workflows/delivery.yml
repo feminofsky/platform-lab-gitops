@@ -30,7 +30,7 @@ jobs:
 
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +41,13 @@ jobs:
           persist-credentials: false
       - name: Build, scan, generate SBOM and smoke-test on native CPU
         run: scripts/check-image.sh "${{ matrix.arch }}"
+      - name: Test the scanned PR image in a disposable Kubernetes environment
+        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_VCPU_HOUR_GBP: ${{ vars.PREVIEW_VCPU_HOUR_GBP }}
+          PREVIEW_GIB_HOUR_GBP: ${{ vars.PREVIEW_GIB_HOUR_GBP }}
+        run: scripts/preview-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: image-${{ matrix.arch }}

@@ -30,7 +30,7 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +70,17 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/output/$APP"
           scripts/check-image.sh "$ARCH"
+      - name: Exercise disposable PR previews and the Go workload deadline
+        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_VCPU_HOUR_GBP: ${{ vars.PREVIEW_VCPU_HOUR_GBP }}
+          PREVIEW_GIB_HOUR_GBP: ${{ vars.PREVIEW_GIB_HOUR_GBP }}
+        run: |
+          cd "$RUNNER_TEMP/output/$APP"
+          flags=()
+          if [[ "$LANGUAGE" == go ]]; then flags+=(--test-deadline); fi
+          scripts/preview-ci.sh "${flags[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sbom-${{ matrix.language }}-${{ matrix.arch }}
@@ -98,5 +109,5 @@ jobs:
             echo
             echo "Internal DNS after deployment · $SERVICE-http.$NAMESPACE.svc.cluster.local"
             echo
-            echo "Preview only. No repository, release or workload was created."
+            echo "No repository, image release or persistent workload was created."
           } >> "$GITHUB_STEP_SUMMARY"

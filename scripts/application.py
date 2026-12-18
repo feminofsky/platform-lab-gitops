@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from catalog import OWNERS, Service
+from catalog import ENVIRONMENTS, OWNERS, Service
 from service import ensure_available
 from check import check
 
@@ -26,6 +26,7 @@ LANGUAGES = {
 # Use an explicit file list so local files, credentials and generated artifacts never ship.
 COMMON = ['.github/CODEOWNERS', '.github/workflows/delivery.yml', '.gitignore',
           'Makefile', 'README.md', 'deploy/kustomization.yaml.tmpl', 'deploy/signature.yaml',
+          'scripts/preview.py', 'scripts/preview-ci.sh',
           'scripts/check-trust.py', 'scripts/check-image.sh',
           'scripts/publish.sh', 'scripts/propose.sh', 'scripts/render.sh']
 
@@ -38,6 +39,7 @@ def generate(entry, language, out, catalog=ROOT):
         raise ValueError(f'Output already exists: {target}')
     runtime, test, run, sources = LANGUAGES[language]
     values = {'APP': entry.app, 'TEAM': entry.team, 'NAME': entry.name, 'NS': entry.namespace,
+              'COST': ENVIRONMENTS[entry.namespace][1] if entry.namespace in ENVIRONMENTS else 'lab',
               'COSTLABELS': entry.cost_labels, 'LANG': language, 'RUNTIME': runtime, 'TEST': test, 'RUN': run}
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as tmp:

@@ -34,6 +34,12 @@ cd generated/team-a-research-results-api
 make test
 ```
 
+### Ephemeral PR environments
+
+Newly generated services run a disposable Kubernetes preview in the AMD64 PR job. A successful preview is part of `verify`. The job uses the scanned PR image, a synthetic secret, a ClusterIP endpoint and Cilium isolation. No shared cluster access or image publication is needed. The endpoint lasts for the checks. For an interactive session, use `make preview PR=42 MINUTES=15` in a trusted checkout of the generated application.
+
+The catalog tests the same scripts on template PRs for all three runtimes, including an actual Kubernetes deadline check for Go. Manual generator runs stay source-only. See the [generated service guide](templates/application/common/README.md#pull-request-previews) for cost rates, cleanup and local prerequisites. Existing repositories need a reviewed template update to opt in.
+
 ### Onboard a new application with automated delivery
 
 The Actions form stays read-only. Preview the generated source first, including `deploy/signature.yaml`. Use one of the following owner workflows from a reviewed checkout of catalog main. They create new **public** repositories and cannot adopt an existing one.
